@@ -19,6 +19,7 @@ public class LingarrDbContext : DbContext
     public DbSet<Statistics> Statistics { get; set; }
     public DbSet<DailyStatistics> DailyStatistics { get; set; }
     public DbSet<User> Users { get; set; }
+    public DbSet<ArrInstance> ArrInstances { get; set; }
 
     public LingarrDbContext(DbContextOptions options) : base(options)
     {
@@ -33,6 +34,7 @@ public class LingarrDbContext : DbContext
         modelBuilder.ApplyConfiguration(new SeasonConfiguration());
         modelBuilder.ApplyConfiguration(new EpisodeConfiguration());
         modelBuilder.ApplyConfiguration(new ImageConfiguration());
+        modelBuilder.ApplyConfiguration(new ArrInstanceConfiguration());
 
         if (Database.IsNpgsql())
         {

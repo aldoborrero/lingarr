@@ -20,6 +20,12 @@ public class ShowConfiguration : IEntityTypeConfiguration<Show>
             .HasForeignKey(i => i.ShowId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder
+            .HasOne(s => s.ArrInstance)
+            .WithMany(a => a.Shows)
+            .HasForeignKey(s => s.ArrInstanceId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         builder.Navigation(s => s.Seasons).AutoInclude();
     }
 }

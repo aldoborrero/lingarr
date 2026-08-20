@@ -25,7 +25,8 @@ export const useSettingStore = defineStore('setting', {
             }
         },
         getSetting: (state: IUseSettingStore) => (key: keyof ISettings) => state.settings[key],
-        getEncryptedSetting: (state: IUseSettingStore) => (key: keyof IEncryptedSettings) => state.encrypted_settings[key]
+        getEncryptedSetting: (state: IUseSettingStore) => (key: keyof IEncryptedSettings) =>
+            state.encrypted_settings[key]
     },
     actions: {
         async updateSetting(
@@ -34,10 +35,6 @@ export const useSettingStore = defineStore('setting', {
             isValid: boolean,
             isJson: boolean = false
         ): Promise<void> {
-            if (typeof value === 'string' && (key === 'radarr_url' || key === 'sonarr_url')) {
-                value = value.replace(/\/+$/, '')
-            }
-
             this.storeSetting(key, value)
             if (isValid) {
                 if (isJson) {
@@ -81,7 +78,9 @@ export const useSettingStore = defineStore('setting', {
                     ? services.setting.getSettings<Partial<ISettings>>(plainKeys)
                     : Promise.resolve({} as Partial<ISettings>),
                 encryptedKeys.length > 0
-                    ? services.setting.getEncryptedSettings<Partial<IEncryptedSettings>>(encryptedKeys)
+                    ? services.setting.getEncryptedSettings<Partial<IEncryptedSettings>>(
+                          encryptedKeys
+                      )
                     : Promise.resolve({} as Partial<IEncryptedSettings>)
             ])
 
@@ -93,7 +92,9 @@ export const useSettingStore = defineStore('setting', {
             const instanceStore = useInstanceStore()
             const [settings, encryptedSettings] = await Promise.all([
                 services.setting.getSettings<ISettings>(Object.values(SETTINGS)),
-                services.setting.getEncryptedSettings<IEncryptedSettings>(Object.values(ENCRYPTED_SETTINGS))
+                services.setting.getEncryptedSettings<IEncryptedSettings>(
+                    Object.values(ENCRYPTED_SETTINGS)
+                )
             ])
 
             this.settings = {

@@ -19,7 +19,6 @@ public class MediaService : IMediaService
     private readonly IShowSyncService _showSyncService;
     private readonly IRadarrService _radarrService;
     private readonly IMovieSyncService _movieSyncService;
-    private readonly ISettingService _settingService;
     private readonly ILogger<MediaService> _logger;
 
     public MediaService(LingarrDbContext dbContext,
@@ -28,7 +27,6 @@ public class MediaService : IMediaService
         IShowSyncService showSyncService,
         IRadarrService radarrService,
         IMovieSyncService movieSyncService,
-        ISettingService settingService,
         ILogger<MediaService> logger)
     {
         _dbContext = dbContext;
@@ -37,7 +35,6 @@ public class MediaService : IMediaService
         _showSyncService = showSyncService;
         _radarrService = radarrService;
         _movieSyncService = movieSyncService;
-        _settingService = settingService;
         _logger = logger;
     }
     
@@ -86,6 +83,7 @@ public class MediaService : IMediaService
             {
                 Id = movie.Id,
                 RadarrId = movie.RadarrId,
+                ArrInstanceId = movie.ArrInstanceId,
                 Title = movie.Title,
                 FileName = movie.FileName ?? string.Empty,
                 Path = movie.Path,
@@ -115,39 +113,46 @@ public class MediaService : IMediaService
         {
             return movie.Id;
         }
-        var defaultInclude = await _settingService.GetSetting(SettingKeys.Integration.RadarrDefaultInclude) == "true";
 
-        // Movie not found, maybe out of sync.
-        // Sync the movie
-        try
-        {
-            var movieFetched = await _radarrService.GetMovie(movieId);
-            if (movieFetched == null)
-            {
-                // Unknown movie
-                return 0;
-            }
+        // Not in the database yet. Bazarr sends a bare Radarr id with no instance, so try each
+        // Radarr instance until one resolves it. (An optional instance hint from Bazarr is a
+        // later phase; with multiple instances a colliding id is inherently ambiguous.)
+        var instances = await _dbContext.ArrInstances
+            .Where(instance => instance.Kind == ArrKind.Radarr)
+            .ToListAsync();
 
-            var movieEntity = await _movieSyncService.SyncMovie(movieFetched, defaultInclude);
-            if (movieEntity == null)
+        foreach (var instance in instances)
+        {
+            try
             {
-                // Movie had no file
-                return 0;
+                var movieFetched = await _radarrService.GetMovie(instance, movieId);
+                if (movieFetched == null)
+                {
+                    // Unconfigured/unreachable instance or unknown movie — try the next.
+                    continue;
+                }
+
+                var movieEntity = await _movieSyncService.SyncMovie(instance, movieFetched, instance.DefaultInclude);
+                if (movieEntity == null)
+                {
+                    // Movie had no file — try the next instance.
+                    continue;
+                }
+
+                return movieEntity.Id;
             }
-            
-            return movieEntity.Id;
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // Movie doesn't exist on this instance — try the next.
+                _logger.LogDebug("Movie with Radarr ID {MovieId} not found on instance '{Name}' (404)", movieId, instance.Name);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to fetch or sync movie with Radarr ID {MovieId} from instance '{Name}'", movieId, instance.Name);
+            }
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            // Movie doesn't exist in Radarr
-            _logger.LogWarning("Movie with Radarr ID {MovieId} not found in Radarr (404)", movieId);
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch or sync movie with Radarr ID {MovieId}", movieId);
-            return 0;
-        }
+
+        return 0;
     }
 
     /// <inheritdoc />
@@ -158,62 +163,66 @@ public class MediaService : IMediaService
         {
             return episode.Id;
         }
-        var defaultInclude = await _settingService.GetSetting(SettingKeys.Integration.SonarrDefaultInclude) == "true";
 
-        // Episode not found, maybe out of sync.
-        // Sync the show
-        try
+        // Not in the database yet. Bazarr sends a bare Sonarr episode id with no instance, so try
+        // each Sonarr instance until one resolves it. (An optional instance hint from Bazarr is a
+        // later phase; with multiple instances a colliding id is inherently ambiguous.)
+        var instances = await _dbContext.ArrInstances
+            .Where(instance => instance.Kind == ArrKind.Sonarr)
+            .ToListAsync();
+
+        foreach (var instance in instances)
         {
-            var episodeFetched = await _sonarrService.GetEpisode(episodeNumber);
-            if (episodeFetched == null)
-            {
-                // Unknown episode
-                return 0;
-            }
-
-            if (episodeFetched.Show == null)
-            {
-                // Show not found with episode
-                return 0;
-            }
-
-            var show = await _showSyncService.SyncShow(episodeFetched.Show, defaultInclude);
-            // Find the episode id or return 0 if not found
-            return show.Seasons
-                .SelectMany(s => s.Episodes)
-                .FirstOrDefault(e => e.SonarrId == episodeNumber)?.Id ?? 0;
-        }
-        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            // Episode doesn't exist in Sonarr
-            _logger.LogWarning("Episode with Sonarr ID {EpisodeId} not found in Sonarr (404)", episodeNumber);
             try
             {
-                // Attempt a more comprehensive resync of all shows in case the Sonarr ID is stale
-                _logger.LogInformation("Sonarr episode {EpisodeId} returned 404 — attempting full show resync as a fallback.", episodeNumber);
-                var shows = await _sonarrService.GetShows();
-                if (shows != null && shows.Any())
+                var episodeFetched = await _sonarrService.GetEpisode(instance, episodeNumber);
+                if (episodeFetched?.Show == null)
                 {
-                    await _showSyncService.SyncShows(shows, defaultInclude);
-                    // Try to find the episode again after resync
-                    var matchedEpisode = await _dbContext.Episodes.Where(s => s.SonarrId == episodeNumber).FirstOrDefaultAsync();
-                    if (matchedEpisode != null)
-                    {
-                        return matchedEpisode.Id;
-                    }
+                    // Unconfigured/unreachable instance or unknown episode — try the next.
+                    continue;
+                }
+
+                var show = await _showSyncService.SyncShow(instance, episodeFetched.Show, instance.DefaultInclude);
+                var matched = show.Seasons
+                    .SelectMany(s => s.Episodes)
+                    .FirstOrDefault(e => e.SonarrId == episodeNumber)?.Id;
+                if (matched.HasValue)
+                {
+                    return matched.Value;
                 }
             }
-            catch (Exception syncEx)
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
-                _logger.LogWarning(syncEx, "Resync attempt after Sonarr 404 failed for episode {EpisodeId}", episodeNumber);
+                // Episode not found on this instance. Attempt a full show resync of this instance in
+                // case the Sonarr id is stale, then look again.
+                _logger.LogInformation(
+                    "Sonarr episode {EpisodeId} returned 404 on instance '{Name}' — attempting full show resync as a fallback.",
+                    episodeNumber, instance.Name);
+                try
+                {
+                    var shows = await _sonarrService.GetShows(instance);
+                    if (shows != null && shows.Any())
+                    {
+                        await _showSyncService.SyncShows(instance, shows, instance.DefaultInclude);
+                        var matchedEpisode = await _dbContext.Episodes.Where(s => s.SonarrId == episodeNumber).FirstOrDefaultAsync();
+                        if (matchedEpisode != null)
+                        {
+                            return matchedEpisode.Id;
+                        }
+                    }
+                }
+                catch (Exception syncEx)
+                {
+                    _logger.LogWarning(syncEx, "Resync after Sonarr 404 failed for episode {EpisodeId} on instance '{Name}'", episodeNumber, instance.Name);
+                }
             }
-            return 0;
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to fetch or sync episode with Sonarr ID {EpisodeId} from instance '{Name}'", episodeNumber, instance.Name);
+            }
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch or sync episode with Sonarr ID {EpisodeId}", episodeNumber);
-            return 0;
-        }
+
+        return 0;
     }
 
     /// <inheritdoc />

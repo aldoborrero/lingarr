@@ -8,6 +8,7 @@ interface IBaseEntity {
 
 export interface IShow extends IBaseEntity {
     sonarrId: number
+    arrInstanceId?: number
     title: string
     path: string
     dateAdded?: Date | null
@@ -19,6 +20,7 @@ export interface IShow extends IBaseEntity {
 
 export interface IMovie extends IBaseEntity {
     radarrId: number
+    arrInstanceId?: number
     title: string
     fileName: string
     path: string

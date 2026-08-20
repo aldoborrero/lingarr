@@ -28,7 +28,7 @@ public class MovieSync : IMovieSync
     }
 
     /// <inheritdoc />
-    public async Task<Movie?> SyncMovie(RadarrMovie movie, bool defaultInclude = true)
+    public async Task<Movie?> SyncMovie(ArrInstance instance, RadarrMovie movie, bool defaultInclude = true)
     {
         if (!movie.HasFile)
         {
@@ -38,7 +38,7 @@ public class MovieSync : IMovieSync
 
         var movieEntity = await _dbContext.Movies
             .Include(m => m.Images)
-            .FirstOrDefaultAsync(m => m.RadarrId == movie.Id);
+            .FirstOrDefaultAsync(m => m.ArrInstanceId == instance.Id && m.RadarrId == movie.Id);
 
         var moviePath = _pathConversionService.ConvertAndMapPath(
             movie.MovieFile.Path ?? string.Empty,
@@ -49,6 +49,7 @@ public class MovieSync : IMovieSync
         {
             movieEntity = new Movie
             {
+                ArrInstanceId = instance.Id,
                 RadarrId = movie.Id,
                 Title = movie.Title,
                 DateAdded = DateTime.Parse(movie.Added, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal),

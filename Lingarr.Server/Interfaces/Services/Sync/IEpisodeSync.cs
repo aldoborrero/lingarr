@@ -8,9 +8,10 @@ public interface IEpisodeSync
     /// <summary>
     /// Synchronizes episodes for a given show and season
     /// </summary>
+    /// <param name="instance">The Sonarr instance the episodes belong to</param>
     /// <param name="show">The Sonarr show containing the episodes</param>
     /// <param name="season">The season to sync episodes for</param>
     /// <param name="defaultInclude">Whether newly imported episodes should be included in translation by default</param>
     /// <returns>A task representing the asynchronous operation</returns>
-    Task SyncEpisodes(SonarrShow show, Season season, bool defaultInclude = true);
+    Task SyncEpisodes(ArrInstance instance, SonarrShow show, Season season, bool defaultInclude = true);
 }

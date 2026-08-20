@@ -21,17 +21,18 @@ public class ShowSync : IShowSync
     }
 
     /// <inheritdoc />
-    public async Task<Show> SyncShow(SonarrShow sonarrShow, bool defaultInclude = true)
+    public async Task<Show> SyncShow(ArrInstance instance, SonarrShow sonarrShow, bool defaultInclude = true)
     {
         var showEntity = await _dbContext.Shows
             .Include(s => s.Images)
             .Include(s => s.Seasons)
-            .FirstOrDefaultAsync(s => s.SonarrId == sonarrShow.Id);
+            .FirstOrDefaultAsync(s => s.ArrInstanceId == instance.Id && s.SonarrId == sonarrShow.Id);
 
         if (showEntity == null)
         {
             showEntity = new Show
             {
+                ArrInstanceId = instance.Id,
                 SonarrId = sonarrShow.Id,
                 Title = sonarrShow.Title,
                 Path = sonarrShow.Path,

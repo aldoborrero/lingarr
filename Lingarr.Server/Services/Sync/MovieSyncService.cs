@@ -24,13 +24,13 @@ public class MovieSyncService : IMovieSyncService
     }
 
     /// <inheritdoc />
-    public async Task SyncMovies(List<RadarrMovie> movies, bool defaultInclude)
+    public async Task SyncMovies(ArrInstance instance, List<RadarrMovie> movies, bool defaultInclude)
     {
         var processedCount = 0;
 
         foreach (var movie in movies)
         {
-            await _movieSync.SyncMovie(movie, defaultInclude);
+            await _movieSync.SyncMovie(instance, movie, defaultInclude);
             processedCount++;
 
             if (processedCount % BatchSize == 0)
@@ -46,9 +46,9 @@ public class MovieSyncService : IMovieSyncService
     }
 
     /// <inheritdoc />
-    public async Task<Movie?> SyncMovie(RadarrMovie movie, bool defaultInclude)
+    public async Task<Movie?> SyncMovie(ArrInstance instance, RadarrMovie movie, bool defaultInclude)
     {
-        var movieEntity = await _movieSync.SyncMovie(movie, defaultInclude);
+        var movieEntity = await _movieSync.SyncMovie(instance, movie, defaultInclude);
         await _dbContext.SaveChangesAsync();
 
         if (movieEntity != null)
@@ -60,11 +60,13 @@ public class MovieSyncService : IMovieSyncService
     }
 
     /// <inheritdoc />
-    public async Task RemoveNonExistentMovies(IEnumerable<int> existingRadarrIds)
+    public async Task RemoveNonExistentMovies(int arrInstanceId, IEnumerable<int> existingRadarrIds)
     {
+        // Scope the deletion to this instance's movies only — a bare RadarrId filter would delete
+        // movies belonging to every other Radarr instance whose ids aren't in this sync's set.
         var moviesToRemove = await _dbContext.Movies
             .Include(m => m.Images)
-            .Where(movie => !existingRadarrIds.Contains(movie.RadarrId))
+            .Where(movie => movie.ArrInstanceId == arrInstanceId && !existingRadarrIds.Contains(movie.RadarrId))
             .ToListAsync();
 
         if (moviesToRemove.Any())

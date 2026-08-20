@@ -1,11 +1,11 @@
-﻿using Hangfire;
-using Lingarr.Core.Configuration;
+using Hangfire;
 using Lingarr.Core.Data;
 using Lingarr.Core.Enum;
 using Lingarr.Server.Filters;
 using Lingarr.Server.Interfaces.Services;
 using Lingarr.Server.Interfaces.Services.Integration;
 using Lingarr.Server.Interfaces.Services.Sync;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Extensions;
 
 namespace Lingarr.Server.Jobs;
@@ -17,22 +17,19 @@ public class SyncShowJob
     private readonly ILogger<SyncShowJob> _logger;
     private readonly IScheduleService _scheduleService;
     private readonly IShowSyncService _showSyncService;
-    private readonly ISettingService _settingService;
 
     public SyncShowJob(
         LingarrDbContext dbContext,
         ISonarrService sonarrService,
         ILogger<SyncShowJob> logger,
         IScheduleService scheduleService,
-        IShowSyncService showSyncService,
-        ISettingService settingService)
+        IShowSyncService showSyncService)
     {
         _dbContext = dbContext;
         _sonarrService = sonarrService;
         _logger = logger;
         _scheduleService = scheduleService;
         _showSyncService = showSyncService;
-        _settingService = settingService;
     }
 
     [DisableConcurrentExecution(timeoutInSeconds: 5 * 60)]
@@ -47,20 +44,66 @@ public class SyncShowJob
         {
             await _scheduleService.UpdateJobState(jobName, JobStatus.Processing.GetDisplayName());
 
-            var shows = await _sonarrService.GetShows();
-            if (shows == null) return;
+            var instances = await _dbContext.ArrInstances
+                .Where(instance => instance.Kind == ArrKind.Sonarr)
+                .ToListAsync();
 
-            _logger.LogInformation("Fetched {ShowCount} shows from Sonarr", shows.Count);
+            // Sync each Sonarr instance independently: one unreachable instance must not abort the
+            // others, and each instance's reconciliation is scoped to its own shows.
+            var failures = 0;
+            foreach (var instance in instances)
+            {
+                // Start each instance with a clean change tracker: the scoped DbContext is shared
+                // across the loop, so without this a failed instance's tracked (and rolled-back)
+                // entities would be flushed into the next instance's transaction, and the tracker
+                // would grow unbounded over a large multi-instance run.
+                _dbContext.ChangeTracker.Clear();
+                try
+                {
+                    var shows = await _sonarrService.GetShows(instance);
+                    if (shows == null)
+                    {
+                        _logger.LogInformation(
+                            "Sonarr instance '{Name}' returned no shows (unconfigured or unreachable), skipping",
+                            instance.Name);
+                        continue;
+                    }
 
-            var defaultInclude = await _settingService.GetSetting(SettingKeys.Integration.SonarrDefaultInclude) == "true";
-            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+                    _logger.LogInformation("Fetched {ShowCount} shows from Sonarr instance '{Name}'",
+                        shows.Count, instance.Name);
 
-            await _showSyncService.SyncShows(shows, defaultInclude);
-            await _showSyncService.RemoveNonExistentShows(shows.Select(s => s.Id).ToHashSet());
+                    await using var transaction = await _dbContext.Database.BeginTransactionAsync();
 
-            await transaction.CommitAsync();
-            await _scheduleService.UpdateJobState(jobName, JobStatus.Succeeded.GetDisplayName());
-            _logger.LogInformation("Shows synced successfully.");
+                    await _showSyncService.SyncShows(instance, shows, instance.DefaultInclude);
+
+                    // Only reconcile deletions when the fetch actually returned shows: a transient
+                    // empty response from a reachable Sonarr must not wipe the instance's library.
+                    if (shows.Count > 0)
+                    {
+                        await _showSyncService.RemoveNonExistentShows(instance.Id, shows.Select(s => s.Id).ToHashSet());
+                    }
+
+                    await transaction.CommitAsync();
+                }
+                catch (Exception ex)
+                {
+                    failures++;
+                    _logger.LogError(ex, "An error occurred syncing Sonarr instance '{Name}': {ExceptionMessage}",
+                        instance.Name, ex.Message);
+                }
+            }
+
+            // Only report success if the whole thing didn't fail; a total outage must not read as Succeeded.
+            if (instances.Count > 0 && failures == instances.Count)
+            {
+                await _scheduleService.UpdateJobState(jobName, JobStatus.Failed.GetDisplayName());
+                _logger.LogError("All {Count} Sonarr instance(s) failed to sync.", instances.Count);
+            }
+            else
+            {
+                await _scheduleService.UpdateJobState(jobName, JobStatus.Succeeded.GetDisplayName());
+                _logger.LogInformation("Shows synced successfully.");
+            }
         }
         catch (Exception ex)
         {

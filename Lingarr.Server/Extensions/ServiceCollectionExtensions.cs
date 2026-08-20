@@ -158,6 +158,7 @@ public static class ServiceCollectionExtensions
         builder.Services.AddHostedService<ScheduleInitializationService>();
         builder.Services.AddSingleton<IScheduleService, ScheduleService>();
 
+        builder.Services.AddScoped<IArrInstanceService, ArrInstanceService>();
         builder.Services.AddScoped<IImageService, ImageService>();
         builder.Services.AddScoped<IIntegrationService, IntegrationService>();
         builder.Services.AddScoped<IMediaService, MediaService>();

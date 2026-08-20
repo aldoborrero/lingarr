@@ -48,7 +48,14 @@ export const useInstanceStore = defineStore('instance', {
                 return
             }
             const posterImage = content.images.find((image) => image.type === 'poster')
-            this.poster = posterImage ? `${type}${posterImage.path}` : ''
+            if (!posterImage) {
+                this.poster = ''
+                return
+            }
+            // Proxy the poster through the instance that owns the media so it resolves with several
+            // Sonarr/Radarr instances configured.
+            const instanceQuery = content.arrInstanceId != null ? `?instanceId=${content.arrInstanceId}` : ''
+            this.poster = `${type}${posterImage.path}${instanceQuery}`
         },
         async applyVersionOnLoad(): Promise<void> {
             let version = localStorage.getItem<IVersion>('version')

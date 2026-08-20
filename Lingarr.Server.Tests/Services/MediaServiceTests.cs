@@ -2,8 +2,9 @@ using System;
 using System.Net;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using Lingarr.Core.Configuration;
 using Lingarr.Core.Data;
+using Lingarr.Core.Entities;
+using Lingarr.Core.Enum;
 using System.Net.Http;
 using Lingarr.Server.Interfaces.Services.Integration;
 using Lingarr.Server.Interfaces.Services;
@@ -28,11 +29,17 @@ public class MediaServiceTests
 
         await using var context = new LingarrDbContext(options);
 
-        // Seed DB with no episodes
+        // Seed DB with a Sonarr instance (and no episodes) so the per-instance sync loop runs.
+        context.ArrInstances.Add(new ArrInstance
+        {
+            Kind = ArrKind.Sonarr,
+            Name = "Sonarr",
+            Url = "http://sonarr:8989",
+            ApiKey = "key"
+        });
         await context.SaveChangesAsync();
 
         var sonarrMock = new Mock<ISonarrService>();
-        // var showSyncServiceMock = new Mock<IShowSyncService>(); (already declared below)
         var radarrMock = new Mock<IRadarrService>();
         var movieSyncMock = new Mock<IMovieSyncService>();
         var subtitleMock = new Mock<ISubtitleService>();
@@ -40,12 +47,12 @@ public class MediaServiceTests
 
         // Configure Sonarr to throw HttpRequestException with 404 status
         sonarrMock
-            .Setup(s => s.GetEpisode(It.IsAny<int>()))
+            .Setup(s => s.GetEpisode(It.IsAny<ArrInstance>(), It.IsAny<int>()))
             .ThrowsAsync(new HttpRequestException("Not found", null, HttpStatusCode.NotFound));
 
         // Configure GetShows to return a sample list when called
         sonarrMock
-            .Setup(s => s.GetShows())
+            .Setup(s => s.GetShows(It.IsAny<ArrInstance>()))
             .ReturnsAsync(new List<Lingarr.Server.Models.Integrations.SonarrShow>()
             {
                 new Lingarr.Server.Models.Integrations.SonarrShow
@@ -60,10 +67,6 @@ public class MediaServiceTests
             });
 
         var showSyncServiceMock = new Mock<IShowSyncService>();
-        var settingMock = new Mock<ISettingService>();
-        settingMock
-            .Setup(s => s.GetSetting(SettingKeys.Integration.SonarrDefaultInclude))
-            .ReturnsAsync("true");
 
         var mediaService = new MediaService(context,
             subtitleMock.Object,
@@ -71,16 +74,17 @@ public class MediaServiceTests
             showSyncServiceMock.Object,
             radarrMock.Object,
             movieSyncMock.Object,
-            settingMock.Object,
             logger);
 
         // Act
         var result = await mediaService.GetEpisodeIdOrSyncFromSonarrEpisodeId(150);
 
         // Assert
-        sonarrMock.Verify(s => s.GetEpisode(150), Times.Once);
-        sonarrMock.Verify(s => s.GetShows(), Times.Once);
-        showSyncServiceMock.Verify(s => s.SyncShows(It.IsAny<List<Lingarr.Server.Models.Integrations.SonarrShow>>(), It.IsAny<bool>()), Times.Once);
+        sonarrMock.Verify(s => s.GetEpisode(It.IsAny<ArrInstance>(), 150), Times.Once);
+        sonarrMock.Verify(s => s.GetShows(It.IsAny<ArrInstance>()), Times.Once);
+        showSyncServiceMock.Verify(
+            s => s.SyncShows(It.IsAny<ArrInstance>(), It.IsAny<List<Lingarr.Server.Models.Integrations.SonarrShow>>(), It.IsAny<bool>()),
+            Times.Once);
         Assert.Equal(0, result);
     }
 }

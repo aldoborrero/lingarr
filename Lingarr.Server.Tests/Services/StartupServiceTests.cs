@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Lingarr.Core.Configuration;
 using Lingarr.Core.Data;
 using Lingarr.Core.Entities;
+using Lingarr.Core.Enum;
+using Lingarr.Server.Interfaces.Services;
 using Lingarr.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -183,6 +185,63 @@ public class StartupServiceTests : IDisposable
         Assert.Equal("fallback-env-value", await GetSettingValue(serviceProvider, settingKey));
     }
 
+    [Fact]
+    public async Task StartAsync_EmptyDefaultInstance_FilledFromEnvironment()
+    {
+        // Arrange: env-configured fresh install — an empty seeded default + SONARR_URL/API_KEY env.
+        Environment.SetEnvironmentVariable("SONARR_URL", "http://sonarr:8989");
+        Environment.SetEnvironmentVariable("SONARR_API_KEY", "envkey000000000000000000000000ab");
+
+        var serviceProvider = BuildProvider();
+        await using (var seedScope = serviceProvider.CreateAsyncScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<LingarrDbContext>();
+            seedDb.ArrInstances.Add(new ArrInstance { Kind = ArrKind.Sonarr, Name = "Sonarr", Url = "", ApiKey = "" });
+            await seedDb.SaveChangesAsync();
+        }
+        var startupService = new StartupService(serviceProvider, NullLogger<StartupService>.Instance);
+
+        // Act
+        await startupService.StartAsync(CancellationToken.None);
+
+        // Assert: the empty default was filled from the env-derived flat settings.
+        await using var scope = serviceProvider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LingarrDbContext>();
+        var sonarr = await db.ArrInstances.SingleAsync(i => i.Kind == ArrKind.Sonarr);
+        Assert.Equal("http://sonarr:8989", sonarr.Url);
+        Assert.NotEqual(string.Empty, sonarr.ApiKey);
+        Assert.Equal("true", await GetSettingValue(serviceProvider, SettingKeys.Integration.SonarrSettingsCompleted));
+    }
+
+    [Fact]
+    public async Task StartAsync_UsableInstanceExists_DoesNotSeedDuplicateFromEnvironment()
+    {
+        // Arrange: a usable instance already exists (configured via UI), plus an empty default and
+        // SONARR_URL/API_KEY env. Env must not add a second connection.
+        Environment.SetEnvironmentVariable("SONARR_URL", "http://sonarr-env:8989");
+        Environment.SetEnvironmentVariable("SONARR_API_KEY", "envkey000000000000000000000000ab");
+
+        var serviceProvider = BuildProvider();
+        await using (var seedScope = serviceProvider.CreateAsyncScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<LingarrDbContext>();
+            seedDb.ArrInstances.Add(new ArrInstance { Kind = ArrKind.Sonarr, Name = "Sonarr", Url = "", ApiKey = "" });
+            seedDb.ArrInstances.Add(new ArrInstance { Kind = ArrKind.Sonarr, Name = "UI", Url = "http://sonarr-ui:8989", ApiKey = "uikey" });
+            await seedDb.SaveChangesAsync();
+        }
+        var startupService = new StartupService(serviceProvider, NullLogger<StartupService>.Instance);
+
+        // Act
+        await startupService.StartAsync(CancellationToken.None);
+
+        // Assert: still two instances, and the empty default was left untouched (no env fill).
+        await using var scope = serviceProvider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LingarrDbContext>();
+        var sonarrs = await db.ArrInstances.Where(i => i.Kind == ArrKind.Sonarr).ToListAsync();
+        Assert.Equal(2, sonarrs.Count);
+        Assert.Contains(sonarrs, i => i.Name == "Sonarr" && i.Url == string.Empty);
+    }
+
     private static void ClearEnv()
     {
         foreach (var (envVar, _) in EnvMap)
@@ -198,6 +257,8 @@ public class StartupServiceTests : IDisposable
         var services = new ServiceCollection();
         services.AddDbContext<LingarrDbContext>(options =>
             options.UseInMemoryDatabase(databaseName));
+        services.AddDataProtection();
+        services.AddSingleton<IEncryptionService, EncryptionService>();
 
         var serviceProvider = services.BuildServiceProvider();
 

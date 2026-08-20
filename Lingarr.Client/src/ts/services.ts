@@ -18,7 +18,10 @@ import {
     IPluginStatus,
     IPluginSummary,
     IProofreadLineApplyRequest,
-    IProofreadLineRequest
+    IProofreadLineRequest,
+    IArrInstance,
+    IArrInstanceRequest,
+    ArrKind
 } from '@/ts'
 
 export interface Services {
@@ -37,6 +40,15 @@ export interface Services {
     telemetry: ITelemetryService
     requestTemplate: IRequestTemplateService
     plugin: IPluginService
+    arrInstance: IArrInstanceService
+}
+
+export interface IArrInstanceService {
+    list(kind?: ArrKind): Promise<IArrInstance[]>
+    get(id: number): Promise<IArrInstance>
+    create(request: IArrInstanceRequest): Promise<IArrInstance>
+    update(id: number, request: IArrInstanceRequest): Promise<IArrInstance>
+    remove(id: number): Promise<void>
 }
 
 export interface IPluginService {

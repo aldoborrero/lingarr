@@ -2,8 +2,6 @@ import { ILanguage } from '@/ts/language'
 import { ILocale, ITheme } from '@/ts/store'
 
 export const SETTINGS = {
-    RADARR_URL: 'radarr_url',
-    SONARR_URL: 'sonarr_url',
     SOURCE_LANGUAGES: 'source_languages',
     TARGET_LANGUAGES: 'target_languages',
     SONARR_SETTINGS_COMPLETED: 'sonarr_settings_completed',
@@ -66,14 +64,10 @@ export const SETTINGS = {
     GEMINI_REQUEST_TEMPLATE: 'gemini_request_template',
     MISTRAL_REQUEST_TEMPLATE: 'mistral_request_template',
     XAI_REQUEST_TEMPLATE: 'xai_request_template',
-    LANGUAGE_CODE_FORMAT: 'language_code_format',
-    RADARR_DEFAULT_INCLUDE: 'radarr_default_include',
-    SONARR_DEFAULT_INCLUDE: 'sonarr_default_include'
+    LANGUAGE_CODE_FORMAT: 'language_code_format'
 } as const
 
 export interface ISettings {
-    radarr_url: string
-    sonarr_url: string
     service_type: string
     libretranslate_url: string
     show_schedule: string
@@ -137,15 +131,10 @@ export interface ISettings {
     mistral_request_template: string
     xai_request_template: string
     language_code_format: string
-    radarr_default_include: string
-    sonarr_default_include: string
 }
-
 
 export const ENCRYPTED_SETTINGS = {
     API_KEY: 'api_key',
-    RADARR_API_KEY: 'radarr_api_key',
-    SONARR_API_KEY: 'sonarr_api_key',
     OPENAI_API_KEY: 'openai_api_key',
     ANTHROPIC_API_KEY: 'anthropic_api_key',
     GEMINI_API_KEY: 'gemini_api_key',
@@ -154,13 +143,11 @@ export const ENCRYPTED_SETTINGS = {
     XAI_API_KEY: 'xai_api_key',
     DEEPL_API_KEY: 'deepl_api_key',
     LIBRETRANSLATE_API_KEY: 'libretranslate_api_key',
-    LOCAL_AI_API_KEY: 'local_ai_api_key',
+    LOCAL_AI_API_KEY: 'local_ai_api_key'
 } as const
 
 export interface IEncryptedSettings {
     api_key: string
-    radarr_api_key: string
-    sonarr_api_key: string
     openai_api_key: string
     anthropic_api_key: string
     gemini_api_key: string

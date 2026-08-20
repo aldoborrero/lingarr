@@ -20,14 +20,14 @@ public class EpisodeSync : IEpisodeSync
     }
 
     /// <inheritdoc />
-    public async Task SyncEpisodes(SonarrShow show, Season season, bool defaultInclude = true)
+    public async Task SyncEpisodes(ArrInstance instance, SonarrShow show, Season season, bool defaultInclude = true)
     {
-        var episodes = await _sonarrService.GetEpisodes(show.Id, season.SeasonNumber);
+        var episodes = await _sonarrService.GetEpisodes(instance, show.Id, season.SeasonNumber);
         if (episodes == null) return;
 
         foreach (var episode in episodes.Where(e => e.HasFile))
         {
-            var episodePathResult = await _sonarrService.GetEpisodePath(episode.Id);
+            var episodePathResult = await _sonarrService.GetEpisodePath(instance, episode.Id);
             var episodePath = _pathConversionService.ConvertAndMapPath(
                 episodePathResult?.EpisodeFile.Path ?? string.Empty,
                 MediaType.Show

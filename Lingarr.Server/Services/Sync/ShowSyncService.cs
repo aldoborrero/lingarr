@@ -31,18 +31,18 @@ public class ShowSyncService : IShowSyncService
     }
 
     /// <inheritdoc />
-    public async Task SyncShows(List<SonarrShow> shows, bool defaultInclude)
+    public async Task SyncShows(ArrInstance instance, List<SonarrShow> shows, bool defaultInclude)
     {
         var processedCount = 0;
 
         foreach (var show in shows)
         {
-            var showEntity = await _showSync.SyncShow(show, defaultInclude);
+            var showEntity = await _showSync.SyncShow(instance, show, defaultInclude);
 
             foreach (var season in show.Seasons)
             {
-                var seasonEntity = await _seasonSync.SyncSeason(showEntity, show, season, defaultInclude);
-                await _episodeSync.SyncEpisodes(show, seasonEntity, defaultInclude);
+                var seasonEntity = await _seasonSync.SyncSeason(instance, showEntity, show, season, defaultInclude);
+                await _episodeSync.SyncEpisodes(instance, show, seasonEntity, defaultInclude);
             }
 
             processedCount++;
@@ -60,14 +60,14 @@ public class ShowSyncService : IShowSyncService
     }
 
     /// <inheritdoc />
-    public async Task<Show> SyncShow(SonarrShow show, bool defaultInclude)
+    public async Task<Show> SyncShow(ArrInstance instance, SonarrShow show, bool defaultInclude)
     {
-        var showEntity = await _showSync.SyncShow(show, defaultInclude);
+        var showEntity = await _showSync.SyncShow(instance, show, defaultInclude);
 
         foreach (var season in show.Seasons)
         {
-            var seasonEntity = await _seasonSync.SyncSeason(showEntity, show, season, defaultInclude);
-            await _episodeSync.SyncEpisodes(show, seasonEntity, defaultInclude);
+            var seasonEntity = await _seasonSync.SyncSeason(instance, showEntity, show, season, defaultInclude);
+            await _episodeSync.SyncEpisodes(instance, show, seasonEntity, defaultInclude);
         }
 
         await _dbContext.SaveChangesAsync();
@@ -77,13 +77,15 @@ public class ShowSyncService : IShowSyncService
     }
 
     /// <inheritdoc />
-    public async Task RemoveNonExistentShows(HashSet<int> existingSonarrIds)
+    public async Task RemoveNonExistentShows(int arrInstanceId, HashSet<int> existingSonarrIds)
     {
+        // Scope the deletion to this instance's shows only — a bare SonarrId filter would delete
+        // shows belonging to every other Sonarr instance whose ids aren't in this sync's set.
         var showsToDelete = await _dbContext.Shows
             .Include(s => s.Images)
             .Include(s => s.Seasons)
                 .ThenInclude(s => s.Episodes)
-            .Where(s => !existingSonarrIds.Contains(s.SonarrId))
+            .Where(s => s.ArrInstanceId == arrInstanceId && !existingSonarrIds.Contains(s.SonarrId))
             .ToListAsync();
 
         if (showsToDelete.Any())
