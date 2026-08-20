@@ -10,4 +10,6 @@ public class Show : BaseEntity
     public List<Season> Seasons { get; set; } = new();
     public bool IncludeInTranslation { get; set; } = true;
     public int? TranslationAgeThreshold { get; set; }
+    public int? ArrInstanceId { get; set; }
+    public ArrInstance? ArrInstance { get; set; }
 }
