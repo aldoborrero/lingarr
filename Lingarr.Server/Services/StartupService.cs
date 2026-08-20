@@ -1,6 +1,8 @@
 ﻿using Lingarr.Core.Configuration;
 using Lingarr.Core.Data;
 using Lingarr.Core.Entities;
+using Lingarr.Core.Enum;
+using Lingarr.Server.Interfaces.Services;
 using Lingarr.Server.Services.Plugins;
 using Lingarr.Server.Services.Translation;
 using Microsoft.EntityFrameworkCore;
@@ -39,15 +41,69 @@ public class StartupService : IHostedService
             await SyncPluginSettings(dbContext, pluginRegistry, pluginLoader?.LoadingEnabled ?? false);
         }
 
-        await CheckAndUpdateIntegrationSettings(dbContext, "radarr", [
-            SettingKeys.Integration.RadarrUrl,
-            SettingKeys.Integration.RadarrApiKey
-        ]);
+        // Env vars are applied to the flat settings above, but the M0019 migration that seeds the
+        // default instances runs earlier (before env vars), so on an env-configured fresh install
+        // those instances are created empty. Fill them from the flat settings here.
+        var encryptionService = scope.ServiceProvider.GetRequiredService<IEncryptionService>();
+        await SeedInstanceFromFlatSettings(dbContext, encryptionService, ArrKind.Radarr);
+        await SeedInstanceFromFlatSettings(dbContext, encryptionService, ArrKind.Sonarr);
 
-        await CheckAndUpdateIntegrationSettings(dbContext, "sonarr", [
-            SettingKeys.Integration.SonarrUrl,
-            SettingKeys.Integration.SonarrApiKey
-        ]);
+        await UpdateCompletionFromInstances(dbContext, ArrKind.Radarr);
+        await UpdateCompletionFromInstances(dbContext, ArrKind.Sonarr);
+    }
+
+    /// <summary>
+    /// Bridges the flat <c>{kind}_url</c>/<c>{kind}_api_key</c> settings (populated from env vars)
+    /// into the default instance the M0019 migration seeded. Only fills an instance that is still
+    /// empty, so an instance already configured through the UI/API is never clobbered.
+    /// </summary>
+    private async Task SeedInstanceFromFlatSettings(
+        LingarrDbContext dbContext,
+        IEncryptionService encryptionService,
+        ArrKind kind)
+    {
+        var (urlKey, apiKeyKey) = kind == ArrKind.Radarr
+            ? (SettingKeys.Integration.RadarrUrl, SettingKeys.Integration.RadarrApiKey)
+            : (SettingKeys.Integration.SonarrUrl, SettingKeys.Integration.SonarrApiKey);
+
+        var flat = await dbContext.Settings
+            .Where(s => s.Key == urlKey || s.Key == apiKeyKey)
+            .ToDictionaryAsync(s => s.Key, s => s.Value);
+
+        var url = flat.GetValueOrDefault(urlKey);
+        var apiKey = flat.GetValueOrDefault(apiKeyKey);
+        if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(apiKey))
+        {
+            return;
+        }
+
+        // If a usable instance of this kind already exists (configured via the UI/API), do nothing:
+        // env config must only fill the still-empty default, never add a second connection.
+        var alreadyConfigured = await dbContext.ArrInstances
+            .AnyAsync(i => i.Kind == kind && i.Url != string.Empty && i.ApiKey != string.Empty);
+        if (alreadyConfigured)
+        {
+            return;
+        }
+
+        // Fill only a completely empty default (lowest id). If it was deleted, don't resurrect it;
+        // if partially filled through the UI, don't clobber it.
+        var instance = await dbContext.ArrInstances
+            .Where(i => i.Kind == kind)
+            .OrderBy(i => i.Id)
+            .FirstOrDefaultAsync();
+        if (instance == null || !string.IsNullOrEmpty(instance.Url) || !string.IsNullOrEmpty(instance.ApiKey))
+        {
+            return;
+        }
+
+        instance.Url = url;
+        // Env-applied flat keys are stored in clear text; Encrypt(Decrypt(...)) normalises a
+        // plaintext-or-already-encrypted value to ciphertext, matching UI-created instances.
+        instance.ApiKey = encryptionService.Encrypt(encryptionService.Decrypt(apiKey));
+        await dbContext.SaveChangesAsync();
+
+        _logger.LogInformation("Seeded the default {Kind} instance from environment configuration.", kind);
     }
 
     /// <summary>
@@ -182,33 +238,34 @@ public class StartupService : IHostedService
     }
 
     /// <summary>
-    /// Validates and updates completion status for integration settings of a specific service.
+    /// Reflects whether any usable instance of the given kind exists into the legacy
+    /// <c>{kind}_settings_completed</c> flag that the Shows/Movies pages still gate on, so an
+    /// existing deployment configured only through instances shows its media after a restart.
+    /// "Usable" means the instance has both a URL and an API key.
     /// </summary>
-    /// <param name="dbContext">The database context for accessing settings.</param>
-    /// <param name="serviceName">Name of the service being validated (e.g., "radarr", "sonarr").</param>
-    /// <param name="requiredKeys">Array of setting keys that must be present and non-empty for the service.</param>
-    private async Task CheckAndUpdateIntegrationSettings(LingarrDbContext dbContext, string serviceName, string[] requiredKeys)
+    private async Task UpdateCompletionFromInstances(LingarrDbContext dbContext, ArrKind kind)
     {
-        var completedKey = serviceName == "radarr"
+        var completedKey = kind == ArrKind.Radarr
             ? SettingKeys.Integration.RadarrSettingsCompleted
             : SettingKeys.Integration.SonarrSettingsCompleted;
 
-        var settings = await dbContext.Settings
-            .Where(s => requiredKeys.Contains(s.Key))
-            .ToDictionaryAsync(s => s.Key, s => s.Value);
+        var completed = await dbContext.ArrInstances
+            .AnyAsync(instance => instance.Kind == kind && instance.Url != string.Empty && instance.ApiKey != string.Empty);
+        var value = completed ? "true" : "false";
 
-        var allRequiredKeysHaveValues = requiredKeys.All(key =>
-            settings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value));
-
-        if (allRequiredKeysHaveValues)
+        var setting = await dbContext.Settings.FindAsync(completedKey);
+        if (setting == null)
         {
-            var setting = await dbContext.Settings.FindAsync(completedKey);
-            if (setting != null)
-            {
-                setting.Value = "true";
-                await dbContext.SaveChangesAsync();
-                _logger.LogInformation($"{serviceName} settings completed.");
-            }
+            dbContext.Settings.Add(new Setting { Key = completedKey, Value = value });
+            await dbContext.SaveChangesAsync();
+            return;
+        }
+
+        if (setting.Value != value)
+        {
+            setting.Value = value;
+            await dbContext.SaveChangesAsync();
+            _logger.LogInformation("{Kind} settings completed = {Value}.", kind, value);
         }
     }
 
