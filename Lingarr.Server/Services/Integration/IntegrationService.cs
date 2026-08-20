@@ -17,12 +17,6 @@ public class IntegrationService : IIntegrationService
         _settingsProvider = settingsProvider;
     }
     
-    public async Task<T?> GetApiResponse<T>(string apiUrl, IntegrationSettingKeys settingKeys)
-    {
-        var settings = await _settingsProvider.GetSettings(settingKeys);
-        return await SendRequest<T>(apiUrl, settings);
-    }
-
     public Task<T?> GetApiResponse<T>(string apiUrl, ArrInstance instance)
     {
         var settings = _settingsProvider.GetSettings(instance);

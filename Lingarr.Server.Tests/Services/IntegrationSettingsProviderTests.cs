@@ -14,7 +14,6 @@ public class IntegrationSettingsProviderTests
     private static IntegrationSettingsProvider CreateProvider(Mock<IEncryptionService> encryption)
     {
         return new IntegrationSettingsProvider(
-            Mock.Of<ISettingService>(),
             encryption.Object,
             NullLogger<IIntegrationSettingsProvider>.Instance);
     }
