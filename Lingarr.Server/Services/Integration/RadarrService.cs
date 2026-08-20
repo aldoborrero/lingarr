@@ -1,6 +1,6 @@
-﻿using Lingarr.Server.Interfaces.Services;
+using Lingarr.Core.Entities;
+using Lingarr.Server.Interfaces.Services;
 using Lingarr.Server.Interfaces.Services.Integration;
-using Lingarr.Server.Models;
 using Lingarr.Server.Models.Integrations;
 
 namespace Lingarr.Server.Services.Integration;
@@ -15,26 +15,18 @@ public class RadarrService : IRadarrService
     }
 
     /// <inheritdoc />
-    public async Task<List<RadarrMovie>?> GetMovies()
+    public async Task<List<RadarrMovie>?> GetMovies(ArrInstance instance)
     {
         return await _integrationService.GetApiResponse<List<RadarrMovie>>(
             "/api/v3/movie/",
-            new IntegrationSettingKeys
-            {
-                Url = "radarr_url",
-                ApiKey = "radarr_api_key"
-            });
+            instance);
     }
 
     /// <inheritdoc />
-    public async Task<RadarrMovie?> GetMovie(int moveId)
+    public async Task<RadarrMovie?> GetMovie(ArrInstance instance, int moveId)
     {
         return await _integrationService.GetApiResponse<RadarrMovie>(
             $"/api/v3/movie/{moveId}",
-            new IntegrationSettingKeys
-            {
-                Url = "radarr_url",
-                ApiKey = "radarr_api_key"
-            });
+            instance);
     }
 }

@@ -28,9 +28,9 @@ public class SeasonSync : ISeasonSync
     }
 
     /// <inheritdoc />
-    public async Task<Season> SyncSeason(Show show, SonarrShow sonarrShow, SonarrSeason season, bool defaultInclude = true)
+    public async Task<Season> SyncSeason(ArrInstance instance, Show show, SonarrShow sonarrShow, SonarrSeason season, bool defaultInclude = true)
     {
-        var seasonPath = await GetSeasonPath(sonarrShow, season);
+        var seasonPath = await GetSeasonPath(instance, sonarrShow, season);
         
         var seasonEntity = await _dbContext.Seasons
             .Include(s => s.Episodes)
@@ -60,19 +60,20 @@ public class SeasonSync : ISeasonSync
     /// <summary>
     /// Retrieves and formats the season path from an episode within the season
     /// </summary>
+    /// <param name="instance">The Sonarr instance to query for episode paths</param>
     /// <param name="show">The Sonarr show containing the season</param>
     /// <param name="season">The Sonarr season to get the path for</param>
     /// <returns>The converted and mapped path for the season, or an empty string if no path could be determined</returns>
-    private async Task<string> GetSeasonPath(SonarrShow show, SonarrSeason season)
+    private async Task<string> GetSeasonPath(ArrInstance instance, SonarrShow show, SonarrSeason season)
     {
-        var episodes = await _sonarrService.GetEpisodes(show.Id, season.SeasonNumber);
+        var episodes = await _sonarrService.GetEpisodes(instance, show.Id, season.SeasonNumber);
         var episode = episodes?.Where(episode => episode.HasFile).FirstOrDefault();
         if (episode == null)
         {
             return string.Empty;
         }
-        
-        var episodePathResult = await _sonarrService.GetEpisodePath(episode.Id);
+
+        var episodePathResult = await _sonarrService.GetEpisodePath(instance, episode.Id);
         var normalizePath = _pathConversionService.NormalizePath(episodePathResult?.EpisodeFile.Path ?? string.Empty);
         var seasonPath = Path.GetDirectoryName(normalizePath);
         _logger.LogInformation("Syncing episode: {episode.Id} with Path: {seasonPath}", episode.Id, seasonPath);
