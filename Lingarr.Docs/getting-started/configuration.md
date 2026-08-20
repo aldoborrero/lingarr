@@ -49,12 +49,18 @@ The following settings are all **optional** and can be provided via environment 
 
 ## Radarr and Sonarr
 
+Sonarr and Radarr connections are managed as **instances** — Lingarr supports more than one of
+each. Add, edit and remove them under **Settings → Integrations** (or via the `/api/instances`
+API). The environment variables below are optional: on first run they seed a single default
+Sonarr and Radarr instance, after which the instances are the source of truth and further changes
+should be made through the UI/API rather than these variables.
+
 | **Environment Variable** | **Description** |
 |--------------------------|-----------------|
-| `RADARR_URL` | The base URL for the Radarr API. Example: `http://localhost:7878`. |
-| `RADARR_API_KEY` | The API key for authenticating with Radarr. Obtain this from your Radarr instance. |
-| `SONARR_URL` | The base URL for the Sonarr API. Example: `http://localhost:8989`. |
-| `SONARR_API_KEY` | The API key for authenticating with Sonarr. Obtain this from your Sonarr instance. |
+| `RADARR_URL` | Base URL used to seed the default Radarr instance on first run. Example: `http://localhost:7878`. |
+| `RADARR_API_KEY` | API key used to seed the default Radarr instance on first run. |
+| `SONARR_URL` | Base URL used to seed the default Sonarr instance on first run. Example: `http://localhost:8989`. |
+| `SONARR_API_KEY` | API key used to seed the default Sonarr instance on first run. |
 
 ## Authentication
 
