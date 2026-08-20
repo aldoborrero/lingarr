@@ -1,4 +1,5 @@
-﻿using Lingarr.Server.Interfaces.Providers;
+﻿using Lingarr.Core.Entities;
+using Lingarr.Server.Interfaces.Providers;
 using Lingarr.Server.Models;
 using Lingarr.Server.Interfaces.Services;
 using System.Text.Json;
@@ -19,8 +20,19 @@ public class IntegrationService : IIntegrationService
     public async Task<T?> GetApiResponse<T>(string apiUrl, IntegrationSettingKeys settingKeys)
     {
         var settings = await _settingsProvider.GetSettings(settingKeys);
+        return await SendRequest<T>(apiUrl, settings);
+    }
+
+    public Task<T?> GetApiResponse<T>(string apiUrl, ArrInstance instance)
+    {
+        var settings = _settingsProvider.GetSettings(instance);
+        return SendRequest<T>(apiUrl, settings);
+    }
+
+    private async Task<T?> SendRequest<T>(string apiUrl, IntegrationSettings? settings)
+    {
         if (settings == null) return default;
-        
+
         var separator = apiUrl.Contains("?") ? "&" : "?";
         var url = $"{settings.Url}{apiUrl}{separator}apikey={settings.ApiKey}";
 
